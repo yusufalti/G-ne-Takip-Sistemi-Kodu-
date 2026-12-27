@@ -1,0 +1,153 @@
+/*
+ * ÇİFT EKSENLİ (X-Y) 4 LDR'LI IŞIK TAKİP SİSTEMİ - YAVAŞLATILMIŞ GÜNCEL KOD
+ * Devre düzeni: 5V -> 10k Direnç -> (A0-A3) -> LDR -> GND
+ */
+
+#include <Servo.h>
+
+// ======================= 1. PİN TANIMLAMALARI =======================
+const int PIN_SERVO_X = 9;    // Yatay (Pan) eksen servosu
+const int PIN_SERVO_Y = 10;   // Dikey (Tilt) eksen servosu
+
+// 1. adımdaki flaş testinde farklı çıkan pin varsa buradan değiştir:
+const int PIN_SOL_UST = A1;
+const int PIN_SAG_UST = A0;
+const int PIN_SAG_ALT = A2;
+const int PIN_SOL_ALT = A3;
+
+// ======================= 2. KULLANICI AYARLARI ======================
+const int X_MIN = 15;
+const int X_MAX = 165;
+const int X_BASLANGIC = 90;
+
+const int Y_MIN = 30;
+const int Y_MAX = 150;
+const int Y_BASLANGIC = 90;
+
+// --- Eksen Yön Çarpanları ---
+const int YON_X = -1;         // X ekseni için güncellendi (1 veya -1)
+const int YON_Y = 1;          // Pinleri doğruladıktan sonra tüm Y tersse -1 yap
+
+// --- LDR Bağlantı Polaritesi ---
+const bool AYDINLIK_YUKSEK_DEGER_MI = false;
+
+// --- LDR Ofset (Eşit Işıkta Dengeleme) Değerleri ---
+const int OFFSET_SOL_UST = 0;
+const int OFFSET_SAG_UST = 0;
+const int OFFSET_SAG_ALT = 0;
+const int OFFSET_SOL_ALT = 0;
+
+// --- Hız ve Hassasiyet Ayarları ---
+const int TOLERANS = 35;            // Ölü bölge (titremeyi önler)
+const int GECE_ESIGI = 80;          // Karanlıkta bekleme eşiği
+const int ORNEK_SAYISI = 8;         // Gürültü filtresi
+const int ADIM_GECIKMESI_MS = 55;   // YAVAŞLATILDI (artırdıkça daha yavaş döner)
+
+const bool SERI_PORT_AKTIF = true;
+const unsigned long YAZDIRMA_ARALIGI_MS = 500;
+
+// ======================= 3. GLOBAL DEĞİŞKENLER ======================
+Servo servoX;
+Servo servoY;
+
+int mevcutAciX = X_BASLANGIC;
+int mevcutAciY = Y_BASLANGIC;
+unsigned long sonYazdirmaZamani = 0;
+
+// ======================= 4. YARDIMCI FONKSİYONLAR ===================
+int ldrOkuFiltreli(int pin, int ofset) {
+  long toplam = 0;
+  analogRead(pin);
+  for (int i = 0; i < ORNEK_SAYISI; i++) {
+    toplam += analogRead(pin);
+  }
+  int ortalama = toplam / ORNEK_SAYISI;
+
+  if (!AYDINLIK_YUKSEK_DEGER_MI) {
+    ortalama = 1023 - ortalama;
+  }
+
+  return constrain(ortalama + ofset, 0, 1023);
+}
+
+// ======================= 5. SETUP ===================================
+void setup() {
+  if (SERI_PORT_AKTIF) {
+    Serial.begin(9600);
+    Serial.println(F("Isik Takip Sistemi (Yavas Mod) Baslatiliyor..."));
+  }
+
+  mevcutAciX = constrain(X_BASLANGIC, X_MIN, X_MAX);
+  mevcutAciY = constrain(Y_BASLANGIC, Y_MIN, Y_MAX);
+
+  servoX.write(mevcutAciX);
+  servoY.write(mevcutAciY);
+  servoX.attach(PIN_SERVO_X);
+  servoY.attach(PIN_SERVO_Y);
+
+  delay(800);
+}
+
+// ======================= 6. ANA DÖNGÜ (LOOP) ========================
+void loop() {
+  int solUst = ldrOkuFiltreli(PIN_SOL_UST, OFFSET_SOL_UST);
+  int sagUst = ldrOkuFiltreli(PIN_SAG_UST, OFFSET_SAG_UST);
+  int sagAlt = ldrOkuFiltreli(PIN_SAG_ALT, OFFSET_SAG_ALT);
+  int solAlt = ldrOkuFiltreli(PIN_SOL_ALT, OFFSET_SOL_ALT);
+
+  int ortSol = (solUst + solAlt) / 2;
+  int ortSag = (sagUst + sagAlt) / 2;
+  int ortUst = (solUst + sagUst) / 2;
+  int ortAlt = (solAlt + sagAlt) / 2;
+
+  int genelIsik = (solUst + sagUst + sagAlt + solAlt) / 4;
+
+  int farkX = ortSol - ortSag;
+  int farkY = ortUst - ortAlt;
+
+  int yeniAciX = mevcutAciX;
+  int yeniAciY = mevcutAciY;
+
+  if (genelIsik >= GECE_ESIGI) {
+    // Sabit 1 derecelik yumuşak adımlar
+    if (farkX > TOLERANS) {
+      yeniAciX += YON_X;
+    } else if (farkX < -TOLERANS) {
+      yeniAciX -= YON_X;
+    }
+
+    if (farkY > TOLERANS) {
+      yeniAciY += YON_Y;
+    } else if (farkY < -TOLERANS) {
+      yeniAciY -= YON_Y;
+    }
+
+    yeniAciX = constrain(yeniAciX, X_MIN, X_MAX);
+    yeniAciY = constrain(yeniAciY, Y_MIN, Y_MAX);
+
+    if (yeniAciX != mevcutAciX) {
+      mevcutAciX = yeniAciX;
+      servoX.write(mevcutAciX);
+    }
+
+    if (yeniAciY != mevcutAciY) {
+      mevcutAciY = yeniAciY;
+      servoY.write(mevcutAciY);
+    }
+  }
+
+  if (SERI_PORT_AKTIF && (millis() - sonYazdirmaZamani >= YAZDIRMA_ARALIGI_MS)) {
+    sonYazdirmaZamani = millis();
+
+    Serial.print(F("SolUst:")); Serial.print(solUst);
+    Serial.print(F(" SagUst:")); Serial.print(sagUst);
+    Serial.print(F(" SagAlt:")); Serial.print(sagAlt);
+    Serial.print(F(" SolAlt:")); Serial.print(solAlt);
+    Serial.print(F(" | fX:")); Serial.print(farkX);
+    Serial.print(F(" fY:")); Serial.print(farkY);
+    Serial.print(F(" | X:")); Serial.print(mevcutAciX);
+    Serial.print(F(" Y:")); Serial.println(mevcutAciY);
+  }
+
+  delay(ADIM_GECIKMESI_MS);
+}
