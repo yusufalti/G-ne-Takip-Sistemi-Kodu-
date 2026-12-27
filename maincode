@@ -33,7 +33,7 @@ const bool AYDINLIK_YUKSEK_DEGER_MI = false;
 
 // --- LDR Ofset (Eşit Işıkta Dengeleme) Değerleri ---
 const int OFFSET_SOL_UST = 0;
-const int OFFSET_SAG_UST = 0;
+const int OFFSET_SAG_UST = 150;
 const int OFFSET_SAG_ALT = 0;
 const int OFFSET_SOL_ALT = 0;
 
