@@ -1,0 +1,107 @@
+/*
+ * ÇİFT EKSENLİ IŞIK TAKİP SİSTEMİ - KALİBRASYON VE TEST KODU
+ * Seri Port Ekranı: 9600 Baud, Satır Sonu: "Yeni satır (NL)"
+ *
+ * Komutlar:
+ *   x90     -> X eksenini (Pin 9) 90 dereceye götürür (0-180 arası)
+ *   y90     -> Y eksenini (Pin 10) 90 dereceye götürür (0-180 arası)
+ *   merkez  -> İki ekseni de 90 dereceye getirir
+ *   ldr     -> Canlı LDR okumasını açar / kapatır
+ */
+
+#include <Servo.h>
+
+const int PIN_SERVO_X = 9;
+const int PIN_SERVO_Y = 10;
+
+const int PIN_SOL_UST = A1;
+const int PIN_SAG_UST = A0;
+const int PIN_SAG_ALT = A2;
+const int PIN_SOL_ALT = A3;
+
+Servo servoX;
+Servo servoY;
+
+int mevcutX = 90;
+int mevcutY = 90;
+bool ldrYayiniAktif = false;
+unsigned long sonYazdirma = 0;
+
+void setup() {
+  Serial.begin(9600);
+
+  // Servoları önce 90 dereceye kurup sonra bağla
+  servoX.write(mevcutX);
+  servoY.write(mevcutY);
+  servoX.attach(PIN_SERVO_X);
+  servoY.attach(PIN_SERVO_Y);
+
+  Serial.println(F("============================================"));
+  Serial.println(F("   ISIK TAKIP SISTEMI - KALIBRASYON MODU    "));
+  Serial.println(F("============================================"));
+  Serial.println(F("Servolar 90 dereceye (merkez) getirildi."));
+  Serial.println(F("Komutlar: x<aci>, y<aci>, merkez, ldr"));
+  Serial.println(F("Ornek: x120  veya  y60"));
+  Serial.println();
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    String komut = Serial.readStringUntil('\n');
+    komut.trim();
+    komut.toLowerCase();
+
+    if (komut == "merkez") {
+      yavasGit(servoX, mevcutX, 90);
+      yavasGit(servoY, mevcutY, 90);
+      Serial.println(F(">> Her iki eksen 90 dereceye getirildi."));
+    }
+    else if (komut == "ldr") {
+      ldrYayiniAktif = !ldrYayiniAktif;
+      Serial.print(F(">> Canli LDR okuma: "));
+      Serial.println(ldrYayiniAktif ? F("ACIK") : F("KAPALI"));
+    }
+    else if (komut.startsWith("x")) {
+      int hedef = komut.substring(1).toInt();
+      hedef = constrain(hedef, 0, 180);
+      yavasGit(servoX, mevcutX, hedef);
+      Serial.print(F(">> X Ekseni (Pin 9) -> "));
+      Serial.println(mevcutX);
+    }
+    else if (komut.startsWith("y")) {
+      int hedef = komut.substring(1).toInt();
+      hedef = constrain(hedef, 0, 180);
+      yavasGit(servoY, mevcutY, hedef);
+      Serial.print(F(">> Y Ekseni (Pin 10) -> "));
+      Serial.println(mevcutY);
+    }
+    else if (komut.length() > 0) {
+      Serial.println(F("Bilinmeyen komut! Kullanim: x120, y75, merkez, ldr"));
+    }
+  }
+
+  if (ldrYayiniAktif && (millis() - sonYazdirma >= 400)) {
+    sonYazdirma = millis();
+
+    int solUst = analogRead(PIN_SOL_UST); // A1
+    int sagUst = analogRead(PIN_SAG_UST); // A0
+    int sagAlt = analogRead(PIN_SAG_ALT); // A2
+    int solAlt = analogRead(PIN_SOL_ALT); // A3
+
+    Serial.print(F("A1(SolUst): ")); Serial.print(solUst);
+    Serial.print(F(" | A0(SagUst): ")); Serial.print(sagUst);
+    Serial.print(F(" | A2(SagAlt): ")); Serial.print(sagAlt);
+    Serial.print(F(" | A3(SolAlt): ")); Serial.print(solAlt);
+    Serial.print(F("  ||  X:")); Serial.print(mevcutX);
+    Serial.print(F(" Y:")); Serial.println(mevcutY);
+  }
+}
+
+void yavasGit(Servo &motor, int &mevcutAci, int hedefAci) {
+  int adim = (hedefAci > mevcutAci) ? 1 : -1;
+  while (mevcutAci != hedefAci) {
+    mevcutAci += adim;
+    motor.write(mevcutAci);
+    delay(15);
+  }
+}
